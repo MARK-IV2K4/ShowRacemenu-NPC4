@@ -234,7 +234,7 @@ namespace BakedTint
         {
             // +0x48 render data: its D3D11 texture first (NiTexture::RendererData; RealMenu kTexRenderData)
             auto rd = a_target ? reinterpret_cast<RE::NiTexture::RendererData*>(a_target->rendererTexture) : nullptr;
-            auto tex = rd ? rd->texture : nullptr;
+            auto tex = rd ? reinterpret_cast<ID3D11Texture2D*>(rd->texture) : nullptr;
             if (!tex) {
                 logger::warn("BakedTint: the session's tint texture has no D3D11 texture - the game's render is used");
                 return false;
