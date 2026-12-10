@@ -476,7 +476,7 @@ namespace SkinTrace
                 std::string extra;
                 const std::string_view geoName = a_geo->name.c_str() ? a_geo->name.c_str() : "";
                 if (geoName.find("Brow") != std::string_view::npos || geoName.find("brow") != std::string_view::npos) {
-                    auto        alphaProp = a_geo->GetGeometryRuntimeData().properties[RE::BSGeometry::States::kProperty].get();
+                    auto        alphaProp = a_geo->GetGeometryRuntimeData().alphaProperty.get();
                     auto        alpha = alphaProp ? netimmerse_cast<RE::NiAlphaProperty*>(alphaProp) : nullptr;
                     auto        dyn = a_geo->AsDynamicTriShape();
                     const auto& b = a_geo->worldBound;
