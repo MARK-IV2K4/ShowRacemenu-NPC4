@@ -651,7 +651,7 @@ namespace RaceSwitch
                 return tng;
             }
             npc->ForEachKeyword([&](RE::BGSKeyword* a_kw) {
-                const char* id = a_kw ? a_kw->GetFormEditorID(): nullptr;
+                const char* id = a_kw ? a_kw->GetFormEditorID() : nullptr;
                 if (id && std::string_view(id).starts_with("TNG_ActorAddnUser:")) {
                     try {
                         tng.addon = std::stoi(std::string(id + 18));
