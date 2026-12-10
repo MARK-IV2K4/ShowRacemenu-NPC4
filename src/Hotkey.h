@@ -1,0 +1,64 @@
+#pragma once
+
+// Hotkey - the page's hotkeys (0.4.36, user): open RaceMenu on the player, open the real RaceMenu on the NPC under the
+// crosshair (else the picked target), Reset Lazy Follower (her original skin / preset), Reset NPC (0.4.71), and
+// (0.4.166) Reset race look and (0.4.167) Leave and undo inside the menu; (0.4.279) Open Inventory. Read from Windows on their own thread
+// like Lazy Followers NG's hotkeys; stored in Data\SKSE\Plugins\ShowRaceMenuNPC\ShowRaceMenuNPC.json (0.4.206).
+
+namespace Hotkey
+{
+    enum class Key
+    {
+        kPlayerMenu,
+        kNpcMenu,
+        kRestore,   // "Reset Lazy Follower"
+        kResetNpc,  // "Reset NPC" (0.4.71)
+        kRaceReset,  // "Reset race look" (0.4.166): while RaceMenu is open only
+        kLeaveUndo,  // "Leave and undo" (0.4.167): while RaceMenu is open only
+        kDefaultReset,  // "RaceMenu Default Race/Sex Reset" (0.4.180): while RaceMenu is open only
+        kUndo,          // "RaceMenu Undo" (0.4.191): while RaceMenu is open only
+        kRedo,          // "RaceMenu Redo" (0.4.191): while RaceMenu is open only
+        kOpenWindow,    // "Open Window" (0.4.217): opens / closes the mod's own window (Menu::ToggleWindow)
+        kOpenInventory,  // "Open Inventory" (0.4.279, from Lazy Followers NG): the crosshair NPC's inventory (Inventory::Open)
+        kEquipKey,       // "Equip / Unequip Key" (0.5.7): held while clicking in an NPC's trade window (Inventory.cpp); never fires
+                         // on its own; Ctrl / Shift / Alt alone allowed; Ctrl by default, (none) = off
+        kStopQueue       // "Stop RaceMenu Queue" (0.5.8, user): drops the actors still waiting in the RaceMenu queue (Edit::StopQueue);
+                         // in Poll, so it also works while RaceMenu is open
+    };
+
+    // 0.4.180 (user): on / off options kept in the same settings file (Logging page checkboxes). Both on by default.
+    enum class Option
+    {
+        kConfirmPresets,  // Yes / No box before a Presets-tab Load / Save Preset
+        kConfirmSculpt,   // Yes / No box before a Sculpt-tab Import / Export Head
+        kKeepLooksNewGame,  // 0.4.227: edited NPCs' look files used in a new game (off: set aside at kNewGame)
+        kFullInvPlayer,     // 0.4.279 (from Lazy Followers NG): your inventory lists every item
+        kFullInvNpc,        // 0.4.279: the NPC's side of Open Inventory lists every item
+        kAutoSave           // 0.5.40: a game save after Done on an NPC with an edit (AutoSave.cpp); OFF by default
+    };
+
+    // A key: Windows virtual key + Ctrl / Shift / Alt (kModCtrl...). vk 0 = none.
+    struct Binding
+    {
+        std::uint32_t vk = 0;
+        std::uint32_t mods = 0;
+        bool          IsSet() const { return vk != 0; }
+    };
+    constexpr std::uint32_t kModCtrl = 1;
+    constexpr std::uint32_t kModShift = 2;
+    constexpr std::uint32_t kModAlt = 4;
+
+    void        Start();                        // kPostLoad: loads the settings file, starts the key reader thread
+    Binding     Get(Key a_key);                 // any thread
+    void        Set(Key a_key, Binding a_binding); // saves the settings file; the key leaves any other hotkey
+    void        BeginCapture(Key a_key);        // a key button: the next key pressed is bound to a_key
+    void        CancelCapture();
+    bool        Capturing(Key a_key);           // waiting for a key for a_key
+    bool        CapturingAny();                 // 0.4.217: waiting for a key for any hotkey
+    std::string Name(const Binding& a_binding); // "Ctrl + F7", "(none)"
+    bool        GetOption(Option a_option);       // any thread
+    void        SetOption(Option a_option, bool a_on);  // saves the settings file
+    // 0.4.273: a UI setting kept as text (settings file "ui" section; "" = not set). Any thread; Set saves the file.
+    std::string GetText(const std::string& a_id);
+    void        SetText(const std::string& a_id, const std::string& a_text);
+}
