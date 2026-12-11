@@ -616,6 +616,7 @@ namespace RealMenu
         bool                         g_checked = false;  // sites verified (once)
         bool                         g_ok = false;
         std::vector<std::int32_t>    g_original;         // original disp32 per site
+        std::vector<std::uintptr_t>  g_SiteAddrs;        // resolved instruction address per site
         std::vector<std::uintptr_t*> g_refs;             // module variables now pointing at the NPC slot
         int                          g_skeeCode = -1;    // skee code patches: -1 unchecked, 0 bytes differ, 1 ok
         bool                         g_skeePatched = false;
@@ -808,19 +809,52 @@ namespace RealMenu
                 logger::error("RealMenu: no pointer slots (trampoline)");
                 return false;
             }
+            g_original.clear();
+            g_siteAddrs.clear();
+            const auto playerGlobal = Addr::Game(kPlayerGlobal);
+            std::size_t shifted = 0;
             for (const auto& s : kSites) {
-                const auto addr = Addr::Game(s.rva);
+                const auto baseAddr = Addr::Game(s.rva);
                 const auto want = Hex(s.bytes);
-                // 0.4.169: the instruction bytes before the displacement (the displacement itself differs per build;
-                // that it reaches the player global is checked next)
-                if (want.size() != s.size || std::memcmp(reinterpret_cast<const void*>(addr), want.data(), s.dispOffset) != 0) {
-                    logger::error("RealMenu: bytes differ at {:X} - not patching", s.rva);
+                if (want.size() != s.size) {
+                    logger::error("RealMenu: bad site entry {:X} - not patching", s.rva);
                     return false;
                 }
-                std::int32_t disp = 0;
-                std::memcpy(&disp, reinterpret_cast<const void*>(addr + s.dispOffset), 4);
-                if (addr + s.size + static_cast<std::intptr_t>(disp) != Addr::Game(kPlayerGlobal)) {
-                    logger::error("RealMenu: site {:X} does not read the player global - not patching", s.rva);
+                auto matchAt = [&](std::uintptr_t a_cand, std::int32_t& a_outDisp) {
+                    if (std::find(g_siteAddrs.begin(), g_siteAddrs.end(), a_cand) != g_siteAddrs.end()) {
+                        return false;
+                    }
+                    if (std::memcmp(reinterpret_cast<const void*>(a_cand), want.data(), s.dispOffset) != 0) {
+                        return false;
+                    }
+                    std::int32_t d = 0;
+                    std::memcpy(&d, reinterpret_cast<const void*>(a_cand + s.dispOffset), 4);
+                    if (a_cand + s.size + static_cast<std::intptr_t>(d) != playerGlobal) {
+                        return false;
+                    }
+                    a_outDisp = d;
+                    return true;
+                };
+                std::uintptr_t addr = 0;
+                std::int32_t   disp = 0;
+                if (matchAt(baseAddr, disp)) {
+                    addr = baseAddr;
+                } else {
+                    for (std::ptrdiff_t d = 1; d <= 0x400; ++d) {
+                        if (matchAt(baseAddr + d, disp)) {
+                            addr = baseAddr + d;
+                            ++shifted;
+                            break;
+                        }
+                        if (matchAt(baseAddr - d, disp)) {
+                            addr = baseAddr - d;
+                            ++shifted;
+                            break;
+                        }
+                    }
+                }
+                if (!addr) {
+                    logger::error("RealMenu: bytes differ / site {:X} not found - not patching", s.rva);
                     return false;
                 }
                 const auto reach = static_cast<std::intptr_t>(reinterpret_cast<std::uintptr_t>(g_slots + 1)) - static_cast<std::intptr_t>(addr + s.size);
@@ -828,10 +862,11 @@ namespace RealMenu
                     logger::error("RealMenu: pointer slots out of reach of site {:X}", s.rva);
                     return false;
                 }
+                g_siteAddrs.push_back(addr);
                 g_original.push_back(disp);
             }
             g_ok = true;
-            logger::info("RealMenu: {} player reads checked", std::size(kSites));
+            logger::info("RealMenu: {} player reads checked ({} shifted)", std::size(kSites), shifted);
             return true;
         }
 
@@ -840,7 +875,7 @@ namespace RealMenu
         {
             for (std::size_t i = 0; i < std::size(kSites); ++i) {
                 const auto&  s = kSites[i];
-                const auto   addr = Addr::Game(s.rva);
+                const auto   addr = g_siteAddrs[i];
                 std::int32_t disp = g_original[i];
                 if (a_on) {
                     const auto slot = reinterpret_cast<std::uintptr_t>(&g_slots[s.shadow ? 1 : 0]);
@@ -7280,25 +7315,39 @@ namespace RealMenu
             }
             // Body colour / body paint calls of LoadSliders and the Skin Tone slider (0.4.52 - 0.4.54): plain calls to
             // SetSkinFromTint / 436000 (both sites of a kind call the same function: one Original each).
-            const auto callsTo = [](std::uintptr_t a_off, std::uintptr_t a_target) {
-                const auto   site = Addr::Game(a_off);
-                std::int32_t rel = 0;
-                std::memcpy(&rel, reinterpret_cast<const void*>(site + 1), 4);
-                const bool ok = Addr::Supported() && *reinterpret_cast<const std::uint8_t*>(site) == 0xE8 &&
-                                site + 5 + static_cast<std::intptr_t>(rel) == Addr::Game(a_target);
-                if (!ok) {
-                    logger::warn("RealMenu: body colour call {:X} not as expected (another mod hooks it?) - not hooked", a_off);
+           const auto callsTo = [](std::uintptr_t a_off, std::uintptr_t a_target) -> std::uintptr_t {
+                const auto base = Addr::Game(a_off);
+                const auto target = Addr::Game(a_target);
+                auto       match = [&](std::uintptr_t a_site) {
+                    std::int32_t rel = 0;
+                    std::memcpy(&rel, reinterpret_cast<const void*>(a_site + 1), 4);
+                    return *reinterpret_cast<const std::uint8_t*>(a_site) == 0xE8 &&
+                           a_site + 5 + static_cast<std::intptr_t>(rel) == target;
+                };
+                if (Addr::Supported()) {
+                    if (match(base)) {
+                        return base;
+                    }
+                    for (std::ptrdiff_t d = 1; d <= 0x400; ++d) {
+                        if (match(base + d)) {
+                            return base + d;
+                        }
+                        if (match(base - d)) {
+                            return base - d;
+                        }
+                    }
                 }
-                return ok;
+                logger::warn("RealMenu: body colour call {:X} not as expected (another mod hooks it?) - not hooked", a_off);
+                return 0;
             };
             for (const auto off : kLoadSkinCalls) {
-                if (callsTo(off, kSetSkinFromTint)) {
-                    LoadSkin::Original = SKSE::GetTrampoline().write_call<5>(Addr::Game(off), LoadSkin::Thunk);
+                if (const auto site = callsTo(off, kSetSkinFromTint)) {
+                    LoadSkin::Original = SKSE::GetTrampoline().write_call<5>(site, LoadSkin::Thunk);
                 }
             }
             for (const auto off : kPaintSkinCalls) {
-                if (callsTo(off, kPaintSkin)) {
-                    PaintSkin::Original = SKSE::GetTrampoline().write_call<5>(Addr::Game(off), PaintSkin::Thunk);
+                if (const auto site = callsTo(off, kPaintSkin)) {
+                    PaintSkin::Original = SKSE::GetTrampoline().write_call<5>(site, PaintSkin::Thunk);
                 }
             }
         }
