@@ -369,7 +369,18 @@ namespace RealMenu
         constexpr std::uintptr_t kBuildNpcTints = 0x3C17B0;        // (TESNPC*, BSTArray<TintMask*>* out)
         constexpr bool           kProfileFreezes = false;          // true: Profile.cpp samples long frames of a session (log 'Profile:')
         constexpr std::uintptr_t kUpdatePlayerTints = 0x954AE0;    // re-renders the player's face tint
-        constexpr std::size_t    kTintList = 0xB18;                // PlayerCharacter tint masks (AE)
+        inline std::size_t TintListOffset()
+        {
+            static const std::size_t off = []() -> std::size_t {
+                if (auto player = RE::PlayerCharacter::GetSingleton()) {
+                    return static_cast<std::size_t>(
+                        reinterpret_cast<const std::byte*>(&player->GetPlayerRuntimeData().tintMasks) -
+                        reinterpret_cast<const std::byte*>(player));
+                }
+                return REL::Module::get().version() >= REL::Version(1, 7, 99, 0) ? 0xB20 : 0xB18;
+            }();
+            return off;
+        }                // PlayerCharacter tint masks (AE)
         // 0.4.151: her own tint texture, made like the NPC head build 42BD90 does (42C1E8-42C27B, static RE 2026-11-19).
         constexpr const char*    kUpdatePlayerTintsBytes = "4053" "4883EC50" "48C7442420FEFFFFFF";  // 954AE0 start
         constexpr std::uintptr_t kTintListOf = 0x72CB20;           // (tint list holder +0xB18) -> BSTArray<TintMask*>*
@@ -2036,7 +2047,7 @@ namespace RealMenu
         {
             auto block = static_cast<std::byte*>(RE::malloc(kShadowSize));
             std::memset(block, 0, kShadowSize);
-            auto list = new (block + kTintList) RE::BSTArray<void*>();
+            auto list = new (block + TintListOffset()) RE::BSTArray<void*>();
             REL::Relocation<void (*)(RE::TESNPC*, RE::BSTArray<void*>*)> build{ Addr::Game(kBuildNpcTints) };
             build(a_npc, list);
             logger::info("RealMenu: NPC tint list built - {} masks", list->size());
@@ -2665,7 +2676,7 @@ namespace RealMenu
             // colours into it. The session's colour list (g_shadow, kept after the session) is drawn into it again first.
             REL::Relocation<void* (*)(void*)>                      listOf{ Addr::Game(kTintListOf) };
             REL::Relocation<bool (*)(void*, RE::NiSourceTexture*)> apply{ Addr::Game(kApplyMasks) };
-            if (!g_shadow || !apply(listOf(g_shadow + kTintList), held.get())) {
+            if (!g_shadow || !apply(listOf(g_shadow + TintListOffset()), held.get())) {
                 ReleaseDoneTint("the menu's colours could not be drawn again");
                 return;
             }
@@ -2873,7 +2884,7 @@ namespace RealMenu
         // The shadow block's tint list (the NPC's, edited by the menu).
         RE::BSTArray<TintEntry*>* ShadowTints()
         {
-            return g_shadow ? reinterpret_cast<RE::BSTArray<TintEntry*>*>(g_shadow + kTintList) : nullptr;
+            return g_shadow ? reinterpret_cast<RE::BSTArray<TintEntry*>*>(g_shadow + TintListOffset()) : nullptr;
         }
 
         // 0.4.119: her tint list built again for her race + sex now, if it is empty or was built for another race / sex
@@ -3004,7 +3015,7 @@ namespace RealMenu
         // The real player's tint list (+0xB18).
         RE::BSTArray<TintEntry*>* PlayerTints()
         {
-            return reinterpret_cast<RE::BSTArray<TintEntry*>*>(reinterpret_cast<std::byte*>(RE::PlayerCharacter::GetSingleton()) + kTintList);
+            return reinterpret_cast<RE::BSTArray<TintEntry*>*>(reinterpret_cast<std::byte*>(RE::PlayerCharacter::GetSingleton()) + TintListOffset());
         }
 
         // Texture path of a tint layer ("" for none).
@@ -6494,8 +6505,8 @@ namespace RealMenu
             REL::Relocation<bool (*)(void*, RE::NiSourceTexture*)> apply{ Addr::Game(kApplyMasks) };
             // 0.5.19 (0.5.22 back, user: replacer NPCs): a colours file its layers don't match - the edits on top of the file
             Probe::HeapCheck("before a colour render");  // 0.5.28
-            if (!BakedTint::Render(listOf(g_shadow + kTintList), g_ownTint.get(), g_shadowRace, g_shadowFemale) &&
-                !apply(listOf(g_shadow + kTintList), g_ownTint.get())) {
+            if (!BakedTint::Render(listOf(g_shadow + TintListOffset()), g_ownTint.get(), g_shadowRace, g_shadowFemale) &&
+                !apply(listOf(g_shadow + TintListOffset()), g_ownTint.get())) {
                 return false;
             }
             Probe::HeapCheck("after a colour render");
@@ -6605,7 +6616,7 @@ namespace RealMenu
                 return;
             }
             REL::Relocation<void* (*)(void*)> listOf{ Addr::Game(kTintListOf) };
-            if (auto own = listOf(player + kTintList)) {
+            if (auto own = listOf(player + TintListOffset())) {
                 TintRenderRepaint::Original(own, nullptr);  // null target = the shared "Player face tint"
             }
         }
@@ -8711,7 +8722,7 @@ namespace RealMenu
             // 0.4.252 (user video 2026-11-29 09-45-35: whole body brown / black on High Elf - 'body colour = Skin Tone
             // 42A95452', an eye-socket colour): no own preset to load and not on her plugin race - her list was built with
             // her RECORD layers matched by index on another race's list (0.4.214 issue at session start). Race defaults.
-            if (auto list = reinterpret_cast<RE::BSTArray<void*>*>(g_shadow + kTintList)) {
+            if (auto list = reinterpret_cast<RE::BSTArray<void*>*>(g_shadow + TintListOffset())) {
                 const auto layers = base->tintLayers;
                 const auto recordRace = base->race;
                 base->tintLayers = nullptr;
@@ -8747,7 +8758,7 @@ namespace RealMenu
                     BakedTexturesLoad(old, base);  // 0.5.29
                 }
             }
-            BakedTint::Begin(a_npc, listOf(g_shadow + kTintList), *reinterpret_cast<const std::uint32_t*>(Addr::Game(kTintWidth)),
+            BakedTint::Begin(a_npc, listOf(g_shadow + TintListOffset()), *reinterpret_cast<const std::uint32_t*>(Addr::Game(kTintWidth)),
                 *reinterpret_cast<const std::uint32_t*>(Addr::Game(kTintHeight)), saved);
         }
         ApplyBodyTint(a_npc);  // 0.4.51: her body colour from her Skin Tone (was the default grey)
