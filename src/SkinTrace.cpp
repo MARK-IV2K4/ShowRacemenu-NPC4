@@ -720,7 +720,7 @@ namespace SkinTrace
             return;
         }
         std::vector<Tint> tints;
-        auto list = reinterpret_cast<RE::BSTArray<TintMaskRaw*>*>(reinterpret_cast<std::byte*>(player) + kPlayerTintList);
+        auto list = reinterpret_cast<RE::BSTArray<TintMaskRaw*>*>(&player->GetPlayerRuntimeData().tintMasks);
         for (auto mask : *list) {
             if (!mask) {
                 continue;
